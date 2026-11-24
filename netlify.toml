@@ -14,6 +14,10 @@
 [functions."deadline-summary-background"]
   schedule = "@hourly"
 
+# Hourly: emails clubs with no captain pick (24h and 3h before the deadline).
+[functions."captain-reminder-background"]
+  schedule = "5 * * * *"
+
 # Every 6 hours: checks saved data is readable; emails ADMIN_EMAIL if not.
 [functions."storage-check"]
   schedule = "0 */6 * * *"
@@ -142,4 +146,19 @@
 [[redirects]]
   from = "/api/audit"
   to = "/.netlify/functions/audit"
+  status = 200
+
+[[redirects]]
+  from = "/api/recap"
+  to = "/.netlify/functions/recap"
+  status = 200
+
+[[redirects]]
+  from = "/api/captain-reminder"
+  to = "/.netlify/functions/captain-reminder"
+  status = 200
+
+[[redirects]]
+  from = "/api/manager-chips"
+  to = "/.netlify/functions/manager-chips"
   status = 200

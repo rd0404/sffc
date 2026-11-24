@@ -535,6 +535,24 @@
     font-size: 13px;
   }
   .club-block-row.warn { color: var(--loss); }
+  .chip-pill {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    padding: 1px 6px;
+    border-radius: 100px;
+    margin-left: 5px;
+    border: 1px solid currentColor;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .chip-bboost { color: #4DB6AC; }
+  .chip-3xc { color: #F2C14E; }
+  .chip-freehit { color: #64B5F6; }
+  .chip-wildcard { color: #CE93D8; }
+  .club-block-row.warn .chip-pill { color: inherit; opacity: .8; }
+  .chip-legend { font-size: 12px; color: var(--text-muted); margin: 0 0 10px; }
   .cc-manager { color: var(--text-muted); font-size: 0.9em; }
   .club-block-row.warn .cc-manager { color: inherit; opacity: .75; }
 
@@ -1500,6 +1518,7 @@
       <input type="text" id="resultsSearch" placeholder="Search team&hellip;" />
     </div>
     <button class="admin-toggle-btn" id="resultsShareBtn" style="margin-bottom:12px;">📸 Share Screenshot</button>
+    <button class="admin-toggle-btn" id="resultsRecapBtn" style="margin-bottom:12px;">💬 Share Recap</button>
     <div id="resultsContent"><div class="state-msg">Loading&hellip;</div></div>
   </section>
 
@@ -2726,26 +2745,54 @@
     }
   }
 
+  const CHIP_INFO = {
+    bboost: { short: 'BB', name: 'Bench Boost' },
+    '3xc': { short: 'TC', name: 'Triple Captain' },
+    freehit: { short: 'FH', name: 'Free Hit' },
+    wildcard: { short: 'WC', name: 'Wildcard' },
+  };
+  function chipBadgesHTML(list) {
+    if (!list || !list.length) return '';
+    return list.map(c => {
+      const info = CHIP_INFO[c.chip];
+      if (!info) return '';
+      return `<span class="chip-pill chip-${c.chip}" title="${info.name} \u2013 GW${c.event}">${info.short}\u00b7${c.event}</span>`;
+    }).join('');
+  }
+
+  let captainCountToken = 0;
   async function loadCaptainCount() {
     const el = document.getElementById('captainCountContent');
     const phase = document.getElementById('captainCountPhase').value;
     const search = document.getElementById('captainCountSearch').value.trim().toLowerCase();
+    const token = ++captainCountToken;
     if (!silentRefresh) el.innerHTML = '<div class="state-msg">Loading&hellip;</div>';
     try {
       const data = await fetchJSON(`/api/captain-count?phase=${phase}`);
       const filtered = data.teams.filter(t => !search || t.club.toLowerCase().includes(search) ||
         t.managers.some(m => (m.managerName || '').toLowerCase().includes(search) || (m.teamName || '').toLowerCase().includes(search)));
-      let html = '';
-      if (!filtered.length) html = '<div class="state-msg">No matching teams.</div>';
-      filtered.forEach(t => {
-        html += `<div class="club-block"><div class="club-block-head">${t.club}</div>`;
-        t.managers.forEach(m => {
-          const warn = m.count < 2 ? ' warn' : '';
-          html += `<div class="club-block-row${warn}"><span>${m.teamName} <span class="cc-manager">&middot; ${m.managerName}</span></span><span class="scoreboard-nums">${m.count}</span></div>`;
+      const draw = (chips) => {
+        let html = '';
+        if (chips && Object.keys(chips).length) {
+          html += '<div class="chip-legend">Chips played this phase: BB = Bench Boost \u00b7 TC = Triple Captain \u00b7 FH = Free Hit \u00b7 WC = Wildcard (number = gameweek)</div>';
+        }
+        if (!filtered.length) html += '<div class="state-msg">No matching teams.</div>';
+        filtered.forEach(t => {
+          html += `<div class="club-block"><div class="club-block-head">${t.club}</div>`;
+          t.managers.forEach(m => {
+            const warn = m.count < 2 ? ' warn' : '';
+            const badges = chips ? chipBadgesHTML(chips[m.entry]) : '';
+            html += `<div class="club-block-row${warn}"><span>${m.teamName} <span class="cc-manager">&middot; ${m.managerName}</span>${badges}</span><span class="scoreboard-nums">${m.count}</span></div>`;
+          });
+          html += '</div>';
         });
-        html += '</div>';
-      });
-      el.innerHTML = html;
+        el.innerHTML = html;
+      };
+      draw(null);
+      // Chip badges arrive a moment later; the counts never wait for them.
+      fetchJSON(`/api/manager-chips?phase=${phase}`)
+        .then(r => { if (token === captainCountToken && r && r.byEntry) draw(r.byEntry); })
+        .catch(() => {});
     } catch (err) {
       el.innerHTML = `<div class="state-msg error">Couldn't load captain counts &mdash; ${err.message}</div>`;
     }
@@ -3135,6 +3182,33 @@
   });
   document.getElementById('resultsShareBtn').addEventListener('click', (e) => {
     shareScreenshot('resultsContent', 'SFFC-Results', e.target);
+  });
+  document.getElementById('resultsRecapBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const original = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Preparing\u2026';
+    try {
+      const gw = document.getElementById('resultsGW').value;
+      const r = await fetchJSON(gw ? `/api/recap?event=${gw}` : '/api/recap');
+      const text = r.text;
+      let shared = false;
+      if (navigator.share) {
+        try { await navigator.share({ text }); shared = true; }
+        catch (err) { if (err && err.name === 'AbortError') shared = true; }
+      }
+      if (!shared) {
+        try { await navigator.clipboard.writeText(text); } catch (_) {}
+        window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+      }
+    } catch (err) {
+      btn.textContent = 'Couldn\u2019t load recap';
+      setTimeout(() => { btn.textContent = original; }, 2500);
+      btn.disabled = false;
+      return;
+    }
+    btn.textContent = original;
+    btn.disabled = false;
   });
   document.getElementById('totwShareBtn').addEventListener('click', (e) => {
     shareScreenshot('totwContent', 'SFFC-TeamOfTheWeek', e.target);
