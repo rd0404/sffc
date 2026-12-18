@@ -535,6 +535,9 @@
     font-size: 13px;
   }
   .club-block-row.warn { color: var(--loss); }
+  .pen-badge { color: var(--loss); font-size: 11px; font-weight: 700; margin-left: 6px; white-space: nowrap; }
+  .pen-note { font-size: 12px; color: var(--text-muted); margin: 10px 2px 0; line-height: 1.5; }
+  .pen-note b { color: var(--loss); }
   .chip-pill {
     display: inline-block;
     font-size: 10px;
@@ -1954,6 +1957,12 @@
   let standingsView = 'table';
   let lastStandingsData = null;
 
+  function penaltyBadgeHTML(t) {
+    return t.penalty
+      ? `<span class="pen-badge" title="${t.penalty} point penalty (captain minimum)">&minus;${t.penalty}</span>`
+      : '';
+  }
+
   function settlingDotHTML(t) {
     return t.settling
       ? `<span class="settling-dot inline ${t.settling === 'provisional' ? 'settling-provisional' : 'settling-live'}" title="${t.settling === 'provisional' ? 'Full-time, bonus not yet confirmed' : 'Match in progress'}"></span>`
@@ -1977,7 +1986,7 @@
       data.standings.forEach((t, i) => {
         html += `<tr class="${t.club === mine ? 'my-club' : ''}">
           <td class="rank-cell num scoreboard-nums">${i + 1}</td>
-          <td class="club-cell">${t.club === mine ? '⭐ ' : ''}${t.club}${settlingDotHTML(t)}</td>
+          <td class="club-cell">${t.club === mine ? '⭐ ' : ''}${t.club}${settlingDotHTML(t)}${penaltyBadgeHTML(t)}</td>
           <td class="form-cell">${formChipsHTML(t.form)}</td>
         </tr>`;
       });
@@ -2001,7 +2010,7 @@
         html += `<tr class="${t.club === mine ? 'my-club' : ''}">
           <td class="rank-cell num scoreboard-nums">${position}</td>
           <td class="move-cell">${moveHtml}</td>
-          <td class="club-cell">${t.club === mine ? '⭐ ' : ''}${t.club}${settlingDotHTML(t)}</td>
+          <td class="club-cell">${t.club === mine ? '⭐ ' : ''}${t.club}${settlingDotHTML(t)}${penaltyBadgeHTML(t)}</td>
           <td class="num scoreboard-nums">${t.played}</td>
           <td class="num scoreboard-nums">${t.won}</td>
           <td class="num scoreboard-nums">${t.drawn}</td>
@@ -2011,6 +2020,10 @@
         </tr>`;
       });
       html += '</tbody></table></div>';
+    }
+        if (data.penalties && data.penalties.length) {
+      html += '<p class="pen-note">&#9888;&#65039; <b>Penalties</b> (already taken off the points above): ' +
+        data.penalties.map(p => `${p.club} &minus;${p.points} (${p.reason})`).join(' &middot; ') + '</p>';
     }
     el.innerHTML = html;
   }

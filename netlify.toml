@@ -162,3 +162,8 @@
   from = "/api/manager-chips"
   to = "/.netlify/functions/manager-chips"
   status = 200
+
+[[redirects]]
+  from = "/api/captain-penalty"
+  to = "/.netlify/functions/captain-penalty"
+  status = 200

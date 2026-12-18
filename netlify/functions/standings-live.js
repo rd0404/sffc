@@ -11,6 +11,7 @@ const { getClubScoreWithCaptain, buildLiveContext } = require("../../lib/manager
 const { resultsStore } = require("../../lib/blobStore");
 const { buildTable } = require("../../lib/standingsCalc");
 const { getPhaseRange, getPhaseForEvent } = require("../../lib/phase");
+const { loadPenalties, penaltyMap } = require("../../lib/penalties");
 
 exports.handler = async (evt) => {
   try {
@@ -74,11 +75,13 @@ exports.handler = async (evt) => {
       provisionalEvent = currentEvent;
     }
 
-    const fullTable = buildTable(teamsConfig, pairs.map((p) => p.results));
-
+    const penalties = (await loadPenalties()).filter((p) => p.phase === phase);
     const latestEvent = pairs.length ? Math.max(...pairs.map((p) => p.event)) : null;
     const prevPairs = pairs.filter((p) => p.event < latestEvent);
-    const prevTable = buildTable(teamsConfig, prevPairs.map((p) => p.results));
+    const prevLatest = prevPairs.length ? Math.max(...prevPairs.map((p) => p.event)) : null;
+
+    const fullTable = buildTable(teamsConfig, pairs.map((p) => p.results), penaltyMap(penalties, phase, latestEvent));
+    const prevTable = buildTable(teamsConfig, prevPairs.map((p) => p.results), penaltyMap(penalties, phase, prevLatest));
     const prevPositionByClub = {};
     prevTable.forEach((row, i) => {
       prevPositionByClub[row.club] = i + 1;
@@ -112,7 +115,7 @@ exports.handler = async (evt) => {
     return {
       statusCode: 200,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ standings, provisionalEvent, phase }),
+      body: JSON.stringify({ standings, provisionalEvent, phase, penalties }),
     };
   } catch (err) {
     const storageResp = require("../../lib/blobStore").storageErrorResponse(err);

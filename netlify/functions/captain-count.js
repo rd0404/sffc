@@ -5,9 +5,8 @@
 // per member per phase. Weeks where the Max Captain chip was used don't
 // count toward any specific member, matching the rulebook.
 
-const teamsConfig = require("../../lib/teamsConfig");
 const fplClient = require("../../lib/fplClient");
-const { getCaptainRecord } = require("../../lib/captainStore");
+const { computeCaptainCounts } = require("../../lib/captainCounts");
 const { getPhaseRange } = require("../../lib/phase");
 
 exports.handler = async (event) => {
@@ -26,29 +25,7 @@ exports.handler = async (event) => {
     }
     const end = Math.min(phaseEnd, lastLocked);
 
-    const teamsOut = await Promise.all(
-      teamsConfig.map(async (team) => {
-        const standings = await fplClient.getLeagueStandings(team.leagueId);
-        const managers = standings.standings.results.map((m) => ({
-          entry: m.entry,
-          teamName: m.entry_name,
-          managerName: m.player_name,
-          count: 0,
-        }));
-
-        const gws = [];
-        for (let gw = start; gw <= end; gw++) gws.push(gw);
-        const records = await Promise.all(gws.map((gw) => getCaptainRecord(team.club, gw)));
-        for (const record of records) {
-          if (record && record.managerEntry) {
-            const m = managers.find((mm) => mm.entry === record.managerEntry);
-            if (m) m.count += 1;
-          }
-        }
-
-        return { club: team.club, managers };
-      })
-    );
+    const teamsOut = end >= start ? await computeCaptainCounts(start, end) : [];
 
     return {
       statusCode: 200,
