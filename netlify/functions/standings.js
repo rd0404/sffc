@@ -53,7 +53,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 200,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ standings, provisionalEvent: null, phase, penalties }),
+      body: JSON.stringify({ standings, provisionalEvent: null, phase, penalties: penalties.filter((x) => latestEvent != null && x.fromEvent <= latestEvent) }),
     };
   } catch (err) {
     const storageResp = require("../../lib/blobStore").storageErrorResponse(err);

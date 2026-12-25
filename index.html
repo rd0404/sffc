@@ -2022,8 +2022,12 @@
       html += '</tbody></table></div>';
     }
         if (data.penalties && data.penalties.length) {
-      html += '<p class="pen-note">&#9888;&#65039; <b>Penalties</b> (already taken off the points above): ' +
-        data.penalties.map(p => `${p.club} &minus;${p.points} (${p.reason})`).join(' &middot; ') + '</p>';
+      html += '<p class="pen-note">&#9888;&#65039; <b>Penalties</b> (captain minimum, already taken off the points above): ' +
+        Object.values(data.penalties.reduce((acc, p) => {
+          const a = acc[p.club] || (acc[p.club] = { club: p.club, pts: 0, weeks: [] });
+          a.pts += p.points; a.weeks.push(p.week ? 'GW' + p.week : p.reason);
+          return acc;
+        }, {})).map(a => `${a.club} &minus;${a.pts} (${a.weeks.join(', ')})`).join(' &middot; ') + '</p>';
     }
     el.innerHTML = html;
   }
