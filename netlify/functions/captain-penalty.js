@@ -6,6 +6,8 @@
 //          required=2 (captain count each manager needs) · perMiss=1 (points per missed count) ·
 //          from=17 (first gameweek whose table shows the deduction; default = through) ·
 //          waive=Club A,Club B (skip these clubs) · force=1 (apply before the deadline has passed)
+//          extend=Club A:17,Club B:17 (count that club's captains up to a later GW instead of `through`;
+//          its penalty is saved only after that GW's deadline has passed - run apply again then, same link)
 const teamsConfig = require("../../lib/teamsConfig");
 const fplClient = require("../../lib/fplClient");
 const { getPhaseRange } = require("../../lib/phase");
@@ -38,6 +40,17 @@ exports.handler = async (evt) => {
     const waived = new Set((p.waive || "").split(",").map((s) => s.trim()).filter(Boolean));
     for (const w of waived) if (!teamsConfig.some((t) => t.club === w)) return json(400, { error: `Unknown club in waive: ${w}` });
 
+    // extend=Club:GW,... -> per-club later cut-off (admin-error exceptions)
+    const extend = new Map();
+    for (const part of (p.extend || "").split(",").map((x) => x.trim()).filter(Boolean)) {
+      const i = part.lastIndexOf(":");
+      const club = i > 0 ? part.slice(0, i).trim() : "";
+      const gw = i > 0 ? parseInt(part.slice(i + 1), 10) : NaN;
+      if (!teamsConfig.some((t) => t.club === club)) return json(400, { error: `Unknown club in extend: ${part}` });
+      if (!(gw >= through && gw <= phaseEnd)) return json(400, { error: `extend GW for ${club} must be between ${through} and ${phaseEnd}` });
+      extend.set(club, gw);
+    }
+
     if (p.remove === "1") {
       const all = await loadPenalties();
       const kept = all.filter((x) => x.id !== id);
@@ -46,11 +59,22 @@ exports.handler = async (evt) => {
     }
 
     const bootstrap = await fplClient.getBootstrap();
-    const ev = bootstrap.events.find((e) => e.id === through);
-    const deadlinePassed = ev ? Date.now() >= new Date(ev.deadline_time).getTime() : false;
+    const passed = (gw) => {
+      const ev = bootstrap.events.find((e) => e.id === gw);
+      return ev ? Date.now() >= new Date(ev.deadline_time).getTime() : false;
+    };
+    const deadlinePassed = passed(through);
 
-    const teams = await computeCaptainCounts(start, through);
-    const rows = teams.map((t) => {
+    const cache = new Map();
+    const countsThrough = async (gw) => {
+      if (!cache.has(gw)) cache.set(gw, await computeCaptainCounts(start, gw));
+      return cache.get(gw);
+    };
+    const base = await countsThrough(through);
+    const rows = [];
+    for (const t0 of base) {
+      const clubThrough = extend.get(t0.club) || through;
+      const t = clubThrough === through ? t0 : (await countsThrough(clubThrough)).find((x) => x.club === t0.club);
       const managers = t.managers.map((m) => ({
         manager: m.managerName,
         team: m.teamName,
@@ -59,17 +83,37 @@ exports.handler = async (evt) => {
       }));
       const missed = managers.reduce((s, m) => s + m.missed, 0);
       const waivedClub = waived.has(t.club);
-      return { club: t.club, missedCounts: missed, penalty: waivedClub ? 0 : missed * perMiss, waived: waivedClub, managers };
-    });
-    const penalised = rows.filter((r) => r.penalty > 0);
+      const extended = clubThrough !== through;
+      const pending = extended && !passed(clubThrough);
+      rows.push({
+        club: t.club,
+        countedThrough: clubThrough,
+        missedCounts: missed,
+        penalty: waivedClub ? 0 : missed * perMiss,
+        waived: waivedClub,
+        extended,
+        pending, // extended club whose cut-off deadline has not passed yet: not saved until it has
+        managers,
+      });
+    }
+    const penalised = rows.filter((r) => r.penalty > 0 && !r.pending);
+    const pendingClubs = rows.filter((r) => r.pending);
     const summary = {
       rule: `each manager captained at least ${required}x in GW${start}-${through}; ${perMiss} point per missed count`,
       through,
       shownInTableFrom: `GW${from}`,
       deadlinePassed,
+      extensions: [...extend].map(([club, gw]) => ({
+        club,
+        countedThrough: gw,
+        deadlinePassed: passed(gw),
+        deadline: (bootstrap.events.find((e) => e.id === gw) || {}).deadline_time || null,
+        currentMissed: (rows.find((r) => r.club === club) || {}).missedCounts,
+      })),
+      pendingClubs: pendingClubs.map((r) => `${r.club} (decided after GW${r.countedThrough} deadline; ${r.missedCounts} missed so far)`),
       clubsPenalised: penalised.length,
       totalPoints: penalised.reduce((s, r) => s + r.penalty, 0),
-      list: penalised.map((r) => `${r.club}: -${r.penalty} (${r.missedCounts} missed)`),
+      list: penalised.map((r) => `${r.club}: -${r.penalty} (${r.missedCounts} missed${r.extended ? `, counted through GW${r.countedThrough}` : ""})`),
     };
 
     if (p.apply !== "1") {
@@ -86,12 +130,15 @@ exports.handler = async (evt) => {
       phase,
       club: r.club,
       points: r.penalty,
-      reason: `Captain minimum (GW${through}): ${r.missedCounts} missed count${r.missedCounts === 1 ? "" : "s"}`,
-      fromEvent: from,
+      reason: `Captain minimum (GW${r.countedThrough}): ${r.missedCounts} missed count${r.missedCounts === 1 ? "" : "s"}`,
+      fromEvent: Math.max(from, r.countedThrough),
       appliedAt: now,
     }));
     await savePenalties([...existing, ...entries]);
-    return json(200, { mode: "APPLIED", summary });
+    return json(200, {
+      mode: pendingClubs.length ? "APPLIED (some extended clubs still pending - run this same link again after their deadline)" : "APPLIED",
+      summary,
+    });
   } catch (err) {
     const storageResp = require("../../lib/blobStore").storageErrorResponse(err);
     if (storageResp) return storageResp;
