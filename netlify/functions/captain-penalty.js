@@ -2,17 +2,18 @@
 //
 // Rule: every manager must have captained at least `required` times (default 2) by the first
 // checked gameweek (GW16 in phase 1). From then on, after EACH gameweek deadline, a club that still has
-// any manager short gets -1 point (flat, however many counts are missing). The week a club completes
-// all its counts the penalty stops; earlier deductions stay. Phase 1 ends at GW19.
+// any manager short is penalised, however many counts are missing, and the penalty grows with each week:
+// 1st offence -1, 2nd -2, 3rd and every later week -3 (cap). GW16 -1, GW17 -2, GW18 -3, GW19 -3.
+// The week a club completes all its counts the penalty stops; earlier deductions stay. Phase 1 ends at GW19.
 //
 //   /api/captain-penalty?adminPasskey=...            -> PREVIEW (changes nothing)
 //   &apply=1                                         -> saves the weeks that have passed and aren't saved yet
 //   &apply=1&redo=1                                  -> re-works already-saved weeks too
 //   &remove=1  (optionally &week=17)                 -> removes saved penalties (all weeks, or one week)
-// Options: phase=1 · first=16 (first checked gameweek) · required=2 · perWeek=1 ·
+// Options: phase=1 · first=16 (first checked gameweek) · required=2 · step=1 (points per offence number) · cap=3 (max points in a week) ·
 //   extend=Club A:17,Club B:17   a club whose first checked week is later (admin-error exceptions)
 //   waive=Club A,Club B          no penalty for these clubs in any week
-//   waive=Club A:17              no penalty for that club in that one week
+//   waive=Club A:17              no penalty for that club in that one week (it does not count as an offence)
 //   (a week's penalty shows in the table from that gameweek onwards; an old &from= in a link is ignored)
 const teamsConfig = require("../../lib/teamsConfig");
 const fplClient = require("../../lib/fplClient");
@@ -45,9 +46,10 @@ exports.handler = async (evt) => {
     const [start, phaseEnd] = getPhaseRange(phase);
     const first = p.first ? parseInt(p.first, 10) : phase === 1 ? 16 : 35;
     const required = p.required ? parseInt(p.required, 10) : 2;
-    const perWeek = p.perWeek ? parseInt(p.perWeek, 10) : 1;
+    const step = p.step ? parseInt(p.step, 10) : 1;
+    const cap = p.cap ? parseInt(p.cap, 10) : 3;
     if (!(first >= start && first <= phaseEnd)) return json(400, { error: `first must be between ${start} and ${phaseEnd}` });
-    if (!(required >= 1 && perWeek >= 1)) return json(400, { error: "required and perWeek must be 1 or more" });
+    if (!(required >= 1 && step >= 1 && cap >= 1)) return json(400, { error: "required, step and cap must be 1 or more" });
 
     const idBase = `captain-min-p${phase}`;
     const weekId = (gw) => `${idBase}-gw${gw}`;
@@ -107,13 +109,20 @@ exports.handler = async (evt) => {
     const clubs = picks.map((t) => {
       const byWeek = {};
       let total = 0;
+      let offences = 0;
       for (const gw of weeks) {
         const short = t.managers.filter((m) => countThrough(m, gw) < required);
         const missed = short.reduce((s, m) => s + (required - countThrough(m, gw)), 0);
         const active = gw >= (clubFirst.get(t.club) || first);
         const waived = waivedAll.has(t.club) || waivedWeek.has(`${t.club}|${gw}`);
-        const penalty = active && !waived && missed > 0 ? perWeek : 0;
-        byWeek[gw] = { missedCounts: missed, penalty, notYetChecked: !active, waived };
+        let penalty = 0;
+        let offence = null;
+        if (active && !waived && missed > 0) {
+          offences += 1;
+          offence = offences;
+          penalty = Math.min(offences, cap) * step;
+        }
+        byWeek[gw] = { missedCounts: missed, offence, penalty, notYetChecked: !active, waived };
         total += penalty;
       }
       const nowShort = t.managers
@@ -123,12 +132,12 @@ exports.handler = async (evt) => {
     });
 
     const weekRows = weeks.map((gw) => {
-      const list = clubs.filter((c) => c.byWeek[gw].penalty > 0).map((c) => `${c.club} (${c.byWeek[gw].missedCounts} missing)`);
-      return { gw, deadline: deadlineOf(gw), saved: alreadySaved.has(gw), clubsPenalised: list.length, points: list.length * perWeek, list };
+      const list = clubs.filter((c) => c.byWeek[gw].penalty > 0).map((c) => `${c.club}: -${c.byWeek[gw].penalty} (offence ${c.byWeek[gw].offence}, ${c.byWeek[gw].missedCounts} missing)`);
+      return { gw, deadline: deadlineOf(gw), saved: alreadySaved.has(gw), clubsPenalised: list.length, points: clubs.reduce((sum, c) => sum + c.byWeek[gw].penalty, 0), list };
     });
 
     const summary = {
-      rule: `each manager captained at least ${required}x by GW${first}; after each deadline from GW${first}, a club with any manager still short gets -${perWeek} (flat) until it completes; phase ends GW${phaseEnd}`,
+      rule: `each manager captained at least ${required}x by GW${first}; after each deadline from GW${first}, a club with any manager still short is penalised until it completes: 1st week -${step}, 2nd -${2 * step}, 3rd and later -${Math.min(3, cap) * step} (cap ${cap * step}); phase ends GW${phaseEnd}`,
       phase,
       firstCheckedWeek: first,
       weeksPassed: weeks,
@@ -160,7 +169,7 @@ exports.handler = async (evt) => {
             week: gw,
             club: c.club,
             points: w.penalty,
-            reason: `Captain minimum, GW${gw}: ${w.missedCounts} count${w.missedCounts === 1 ? "" : "s"} still missing`,
+            reason: `Captain minimum, GW${gw}: offence ${w.offence}, ${w.missedCounts} count${w.missedCounts === 1 ? "" : "s"} still missing`,
             fromEvent: gw,
             appliedAt: now,
           });
