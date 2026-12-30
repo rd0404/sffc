@@ -18,6 +18,10 @@
 [functions."captain-reminder-background"]
   schedule = "5 * * * *"
 
+# Hourly: saves each new weekly captain-minimum penalty once its deadline has passed.
+[functions."captain-penalty-auto"]
+  schedule = "20 * * * *"
+
 # Every 6 hours: checks saved data is readable; emails ADMIN_EMAIL if not.
 [functions."storage-check"]
   schedule = "0 */6 * * *"

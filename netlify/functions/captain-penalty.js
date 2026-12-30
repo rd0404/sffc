@@ -8,6 +8,7 @@
 //
 //   /api/captain-penalty?adminPasskey=...            -> PREVIEW (changes nothing)
 //   &apply=1                                         -> saves the weeks that have passed and aren't saved yet
+//                                                       (an hourly job then adds each new week with the same options)
 //   &apply=1&redo=1                                  -> re-works already-saved weeks too
 //   &remove=1  (optionally &week=17)                 -> removes saved penalties (all weeks, or one week)
 // Options: phase=1 · first=16 (first checked gameweek) · required=2 · step=1 (points per offence number) · cap=3 (max points in a week) ·
@@ -19,7 +20,7 @@ const teamsConfig = require("../../lib/teamsConfig");
 const fplClient = require("../../lib/fplClient");
 const { getPhaseRange } = require("../../lib/phase");
 const { computeCaptainPicks } = require("../../lib/captainCounts");
-const { loadPenalties, savePenalties, loadAppliedWeeks, saveAppliedWeeks } = require("../../lib/penalties");
+const { loadPenalties, savePenalties, loadAppliedWeeks, saveAppliedWeeks, savePenaltyConfig } = require("../../lib/penalties");
 
 const json = (statusCode, obj) => ({
   statusCode,
@@ -102,6 +103,11 @@ exports.handler = async (evt) => {
     const appliedMap = await loadAppliedWeeks();
     const alreadySaved = new Set(appliedMap[phase] || []);
 
+    // hourly auto job: nothing to do unless a passed week hasn't been saved yet (skips the heavy read)
+    if (p.auto === "1" && weeks.every((gw) => alreadySaved.has(gw))) {
+      return json(200, { mode: "NOTHING NEW", weeksPassed: weeks, saved: [...alreadySaved] });
+    }
+
     const picks = lastPassed == null ? [] : await computeCaptainPicks(start, lastPassed);
     const countThrough = (m, gw) => m.gws.filter((g) => g <= gw).length;
 
@@ -153,6 +159,10 @@ exports.handler = async (evt) => {
     }
     if (!weeks.length) return json(409, { error: `GW${first}'s deadline hasn't passed yet, so nothing can be applied.`, summary });
 
+    if (p.auto !== "1") {
+      // remember these options so the hourly auto-apply job repeats them for later weeks
+      await savePenaltyConfig(phase, { first, required, step, cap, extend: p.extend || "", waive: p.waive || "" });
+    }
     const toWrite = weeks.filter((gw) => p.redo === "1" || !alreadySaved.has(gw));
     const now = new Date().toISOString();
     const keep = (await loadPenalties()).filter(
@@ -179,7 +189,7 @@ exports.handler = async (evt) => {
     await savePenalties([...keep, ...entries]);
     appliedMap[phase] = [...new Set([...(appliedMap[phase] || []), ...toWrite])].sort((a, b) => a - b);
     await saveAppliedWeeks(appliedMap);
-    return json(200, { mode: "APPLIED", savedWeeks: toWrite, entriesSaved: entries.length, summary });
+    return json(200, { mode: "APPLIED", savedWeeks: toWrite, entriesSaved: entries.length, summary, weeks: weekRows.filter((w) => toWrite.includes(w.gw)) });
   } catch (err) {
     const storageResp = require("../../lib/blobStore").storageErrorResponse(err);
     if (storageResp) return storageResp;
@@ -187,4 +197,5 @@ exports.handler = async (evt) => {
   }
 };
 
+exports.core = exports.handler; // un-wrapped, for the hourly auto job (captain-penalty-auto.js)
 exports.handler = require("../../lib/blobStore").wrapHandler(exports.handler);
