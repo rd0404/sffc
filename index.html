@@ -3318,6 +3318,13 @@
     // Same idea as Results ("Current GW"): every GW dropdown opens on the
     // current gameweek, switching the phase first if needed.
     const curPhase = gw >= 20 ? '2' : '1';
+    // Standings, Captain Count, Stats and Chip Usage also open on the current phase
+    // (Phase 1 stays one tap away in the dropdown).
+    [['standingsPhase', loadStandings], ['captainCountPhase', loadCaptainCount],
+     ['statsRecordsPhase', loadStatsRecords], ['chipUsagePhase', loadChipUsage]].forEach(([pid, reload]) => {
+      const sel = document.getElementById(pid);
+      if (sel && sel.value !== curPhase) { sel.value = curPhase; reload(); }
+    });
     [['resultsPhase','resultsGW'],['totwPhase','totwGW'],['comparePhase','compareGW'],
      ['fplChipsPhase','fplChipsGW'],['progressPhase','progressGW'],
      ['captainPicksPhase','captainPicksGW'],['ownershipPhase','ownershipGW']].forEach(([pid, gid]) => {
