@@ -171,3 +171,9 @@
   from = "/api/captain-penalty"
   to = "/.netlify/functions/captain-penalty"
   status = 200
+
+
+[[redirects]]
+  from = "/api/transfer-allowance"
+  to = "/.netlify/functions/transfer-allowance"
+  status = 200
