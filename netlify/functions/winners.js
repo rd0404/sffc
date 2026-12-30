@@ -52,7 +52,7 @@ async function kickBackground() {
     if (!base) return;
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 3000);
-    await fetch(`${base}/.netlify/functions/totw-winners-background`, { method: "POST", signal: ctl.signal }).catch(() => {});
+    await fetch(`${base}/.netlify/functions/totw-winners-now-background`, { method: "POST", signal: ctl.signal }).catch(() => {});
     clearTimeout(timer);
   } catch (_) {}
 }
