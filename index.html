@@ -1485,6 +1485,7 @@
   <button class="tab-btn" data-tab="fixtures"><span class="tab-icon">📅</span>Fixtures</button>
   <button class="tab-btn" data-tab="teamlinks"><span class="tab-icon">🔗</span>Team Links</button>
   <button class="tab-btn" data-tab="statsrecords"><span class="tab-icon">⭐</span>Stats &amp; Records</button>
+  <button class="tab-btn" data-tab="winners"><span class="tab-icon">🎖️</span>Winners</button>
 
   <div class="drawer-group-label">Others</div>
   <button class="tab-btn" data-tab="prizes"><span class="tab-icon">💰</span>Prizes</button>
@@ -1678,6 +1679,12 @@
       </select>
     </div>
     <div id="statsRecordsContent"><div class="state-msg">Loading&hellip;</div></div>
+  </section>
+
+  <section id="winners" class="panel">
+    <p class="panel-intro">Who has won what &mdash; Team of the Week every gameweek, Phase winners and the Champions League places. A tie for Team of the Week shares the prize equally.</p>
+    <button class="admin-toggle-btn" id="winnersShareBtn" style="margin-bottom:12px;">📸 Share Screenshot</button>
+    <div id="winnersContent"><div class="state-msg">Loading&hellip;</div></div>
   </section>
 
   <section id="prizes" class="panel">
@@ -2815,6 +2822,64 @@
     }
   }
 
+  function rs(n) { return 'Rs. ' + Number(n).toLocaleString('en-IN'); }
+
+  async function loadWinners() {
+    const el = document.getElementById('winnersContent');
+    if (!el) return;
+    try {
+      const d = await fetchJSON('/api/winners');
+      const medals = ['\ud83e\udd47', '\ud83e\udd48', '\ud83e\udd49'];
+      let html = '';
+      if (d.calculating) {
+        html += '<div class="state-msg">Working out the Team of the Week winners for earlier gameweeks &mdash; refresh in a minute or two.</div>';
+      }
+
+      // Phase winners
+      html += '<div class="prize-card"><div class="prize-card-title">Phase Winners</div>';
+      if (!d.phases.length) {
+        html += '<div class="prize-card-sub">Shown once a phase has results.</div>';
+      }
+      d.phases.forEach(p => {
+        html += `<div class="prize-card-sub" style="margin-top:10px;"><b>Phase ${p.phase}</b> &middot; ${p.final ? 'Final' : 'Current top 3 (through GW' + p.throughEvent + ')'}</div>`;
+        p.top3.forEach((t, i) => {
+          html += `<div class="prize-row"><span>${medals[i]} ${t.club} <span style="opacity:.7">&middot; ${t.points} pts${t.penalty ? ' (incl. &minus;' + t.penalty + ' penalty)' : ''}</span></span><span class="prize-amount">${p.final ? rs(t.prize) : '<span style="opacity:.6">' + rs(t.prize) + '</span>'}</span></div>`;
+        });
+      });
+      html += '</div>';
+
+      // Team of the Week
+      const w = d.totw;
+      html += `<div class="prize-card"><div class="prize-card-title">Team of the Week</div><div class="prize-card-sub">Highest gameweek score (no captain doubling) &middot; ${rs(w.prize)} &middot; a tie splits it</div>`;
+      if (w.tally.length) {
+        html += '<div class="table-scroll"><table class="stats-table"><thead><tr><th>Club</th><th class="num">Wins</th><th class="num">Won</th></tr></thead><tbody>';
+        w.tally.forEach(t => { html += `<tr><td>${t.club}</td><td class="num scoreboard-nums">${t.wins}</td><td class="num scoreboard-nums">${rs(t.amount)}</td></tr>`; });
+        html += '</tbody></table></div>';
+        html += '<div class="prize-card-sub" style="margin-top:14px;"><b>Week by week</b></div>';
+        w.weeks.forEach(x => {
+          const names = x.winners.map(y => y.club).join(' &amp; ');
+          html += `<div class="prize-row"><span><b>GW${x.event}</b> &middot; ${names} <span style="opacity:.7">&middot; ${x.winners[0].score} pts</span></span><span class="prize-amount">${x.shared ? rs(x.prizeEach) + ' each' : rs(x.prizeEach)}</span></div>`;
+        });
+      } else {
+        html += '<div class="state-msg">No finished gameweeks yet.</div>';
+      }
+      html += '</div>';
+
+      // Champions League
+      const c = d.championsLeague;
+      html += `<div class="prize-card"><div class="prize-card-title">Champions League</div><div class="prize-card-sub">Top 8 from Phase 1 &middot; knockout from the Quarter Finals &middot; Winner ${rs(c.prizes.winner)} &middot; Runner-up ${rs(c.prizes.runnerUp)}</div>`;
+      if (c.qualifiers.length) {
+        html += `<div class="prize-card-sub" style="margin-top:10px;"><b>${c.qualifiersFinal ? 'Qualified' : 'Qualifying places right now'}</b></div>`;
+        c.qualifiers.forEach(q => { html += `<div class="prize-row"><span>${q.position}. ${q.club}</span><span class="prize-amount">${q.points} pts</span></div>`; });
+      }
+      html += '<div class="prize-card-sub" style="margin-top:10px;">The knockout results will be added here once the Champions League starts.</div></div>';
+
+      el.innerHTML = html;
+    } catch (err) {
+      el.innerHTML = `<div class="state-msg error">Couldn't load winners &mdash; ${err.message}</div>`;
+    }
+  }
+
   async function loadStatsRecords() {
     const el = document.getElementById('statsRecordsContent');
     const phase = document.getElementById('statsRecordsPhase').value;
@@ -3194,6 +3259,9 @@
       renderStandings();
     });
   });
+  document.getElementById('winnersShareBtn').addEventListener('click', (e) => {
+    shareScreenshot('winnersContent', 'SFFC-Winners', e.target);
+  });
   document.getElementById('standingsShareBtn').addEventListener('click', (e) => {
     shareScreenshot('standingsContent', standingsView === 'form' ? 'SFFC-Form' : 'SFFC-Standings', e.target);
   });
@@ -3387,6 +3455,7 @@
   loadFplChips();
   loadCaptainCount();
   loadStatsRecords();
+  loadWinners();
   loadOwnership();
   loadAll();
 

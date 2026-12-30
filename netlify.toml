@@ -22,6 +22,10 @@
 [functions."captain-penalty-auto"]
   schedule = "20 * * * *"
 
+# Hourly: saves the Team of the Week winner of each finished gameweek (Winners tab).
+[functions."totw-winners-background"]
+  schedule = "35 * * * *"
+
 # Every 6 hours: checks saved data is readable; emails ADMIN_EMAIL if not.
 [functions."storage-check"]
   schedule = "0 */6 * * *"
@@ -176,4 +180,9 @@
 [[redirects]]
   from = "/api/transfer-allowance"
   to = "/.netlify/functions/transfer-allowance"
+  status = 200
+
+[[redirects]]
+  from = "/api/winners"
+  to = "/.netlify/functions/winners"
   status = 200
